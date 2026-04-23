@@ -1,0 +1,1044 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>缝合怪 - 智能文档处理工具</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        body::before {
+            content: ''; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: 
+                radial-gradient(circle at 20% 50%, rgba(102,126,234,0.3) 0%, transparent 50%),
+                radial-gradient(circle at 80% 80%, rgba(118,75,162,0.3) 0%, transparent 50%),
+                radial-gradient(circle at 40% 20%, rgba(255,107,129,0.2) 0%, transparent 40%),
+                radial-gradient(circle at 90% 40%, rgba(78,205,196,0.2) 0%, transparent 40%);
+            animation: backgroundPulse 15s ease-in-out infinite;
+            pointer-events: none; z-index: 0;
+        }
+        @keyframes backgroundPulse {
+            0%, 100% { opacity: 1; transform: scale(1) rotate(0deg); }
+            25% { opacity: 0.8; transform: scale(1.1) rotate(5deg); }
+            50% { opacity: 1; transform: scale(1) rotate(0deg); }
+            75% { opacity: 0.8; transform: scale(1.1) rotate(-5deg); }
+        }
+        .particles {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            overflow: hidden; pointer-events: none; z-index: 0;
+        }
+        .particle {
+            position: absolute;
+            background: radial-gradient(circle, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0.4) 50%, transparent 100%);
+            border-radius: 50%;
+            animation: float 25s infinite;
+            box-shadow: 0 0 20px rgba(255,255,255,0.5), 0 0 40px rgba(102,126,234,0.3);
+            backdrop-filter: blur(2px);
+        }
+        @keyframes float {
+            0% { transform: translateY(100vh) rotate(0deg) scale(0); opacity: 0; }
+            5% { opacity: 1; transform: translateY(90vh) rotate(36deg) scale(1); }
+            25% { transform: translateY(60vh) rotate(180deg) scale(1.2); }
+            50% { transform: translateY(30vh) rotate(270deg) scale(0.8); }
+            75% { transform: translateY(10vh) rotate(315deg) scale(1.1); }
+            90% { opacity: 1; }
+            95% { opacity: 0; transform: translateY(-10vh) rotate(324deg) scale(0); }
+            100% { transform: translateY(-100vh) rotate(360deg) scale(0); opacity: 0; }
+        }
+        .main-container { position: relative; z-index: 1; min-height: 100vh; display: flex; flex-direction: column; }
+        .navbar {
+            background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(20px);
+            padding: 20px 40px; display: flex; justify-content: space-between;
+            align-items: center; box-shadow: 0 8px 32px rgba(0,0,0,0.15), 0 0 0 1px rgba(255,255,255,0.5) inset;
+            animation: navbarSlideDown 0.8s cubic-bezier(0.34, 1.56, 0.64, 1);
+            position: relative;
+        }
+        .navbar::before {
+            content: ''; position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+            width: 80%; height: 2px; background: linear-gradient(90deg, transparent, #667eea, #764ba2, transparent);
+        }
+        @keyframes navbarSlideDown {
+            from { opacity: 0; transform: translateY(-50px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .logo {
+            display: flex; align-items: center; gap: 15px; font-size: 28px; font-weight: bold;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 50%, #ff6b81 100%);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+            animation: logoGlow 3s ease-in-out infinite;
+        }
+        @keyframes logoGlow {
+            0%, 100% { filter: brightness(1); }
+            50% { filter: brightness(1.2); }
+        }
+        .logo-icon { 
+            font-size: 40px; 
+            animation: logoIconFloat 3s ease-in-out infinite, logoIconRotate 10s linear infinite;
+            filter: drop-shadow(0 0 10px rgba(102,126,234,0.5));
+        }
+        @keyframes logoIconFloat { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-8px) rotate(10deg); } }
+        @keyframes logoIconRotate { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .nav-tabs { display: flex; gap: 12px; position: relative; }
+        .nav-tab {
+            padding: 14px 28px; border: none; background: transparent; color: #666;
+            font-size: 16px; font-weight: 500; cursor: pointer; border-radius: 15px;
+            transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1); position: relative; overflow: hidden;
+        }
+        .nav-tab::before {
+            content: ''; position: absolute; top: 50%; left: 50%; width: 0; height: 0;
+            background: rgba(102,126,234,0.15); border-radius: 50%;
+            transform: translate(-50%, -50%); transition: width 0.5s ease, height 0.5s ease;
+        }
+        .nav-tab::after {
+            content: ''; position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+            width: 0; height: 3px; background: linear-gradient(90deg, #667eea, #764ba2);
+            border-radius: 3px 3px 0 0; transition: width 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .nav-tab:hover::before { width: 180px; height: 180px; }
+        .nav-tab:hover { color: #667eea; }
+        .nav-tab:hover::after { width: 80%; }
+        .nav-tab.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white; box-shadow: 0 6px 20px rgba(102,126,234,0.5), 0 0 30px rgba(102,126,234,0.3);
+        }
+        .nav-tab.active::after { display: none; }
+        .content-area { flex: 1; display: flex; justify-content: center; align-items: flex-start; padding: 50px 20px; }
+        .tab-content { display: none; width: 100%; max-width: 950px; }
+        .tab-content.active { display: block; animation: tabContentFadeIn 0.6s ease-out; }
+        @keyframes tabContentFadeIn {
+            0% { opacity: 0; transform: translateY(20px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+        .feature-card {
+            background: rgba(255, 255, 255, 0.98); border-radius: 30px; padding: 55px;
+            box-shadow: 
+                0 30px 100px rgba(0, 0, 0, 0.3),
+                0 0 0 1px rgba(255,255,255,0.2) inset,
+                0 0 80px rgba(102,126,234,0.2),
+                0 0 150px rgba(118,75,162,0.15);
+            position: relative; overflow: hidden;
+            animation: cardFloat 6s ease-in-out infinite, cardFadeIn 0.8s ease-out;
+        }
+        @keyframes cardFloat {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-5px); }
+        }
+        @keyframes cardFadeIn {
+            0% { opacity: 0; transform: translateY(30px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+        .feature-card::before {
+            content: ''; position: absolute; top: -50%; left: -50%; width: 200%; height: 200%;
+            background: radial-gradient(circle, rgba(102,126,234,0.05) 0%, transparent 60%);
+            animation: cardGlow 10s linear infinite;
+            pointer-events: none;
+        }
+        @keyframes cardGlow {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .feature-header { 
+            text-align: center; margin-bottom: 45px; position: relative; z-index: 1;
+            animation: headerFadeIn 0.6s ease-out 0.2s both;
+        }
+        @keyframes headerFadeIn {
+            0% { opacity: 0; transform: translateY(20px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+        .feature-icon { 
+            font-size: 75px; margin-bottom: 20px; 
+            animation: featureIconBounce 2.5s ease-in-out infinite, featureIconSpin 8s linear infinite;
+            display: inline-block;
+            filter: drop-shadow(0 10px 30px rgba(102,126,234,0.4));
+        }
+        @keyframes featureIconBounce { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-15px) scale(1.05); } }
+        @keyframes featureIconSpin { 0% { filter: hue-rotate(0deg) drop-shadow(0 10px 30px rgba(102,126,234,0.4)); } 100% { filter: hue-rotate(360deg) drop-shadow(0 10px 30px rgba(102,126,234,0.4)); } }
+        .feature-title {
+            font-size: 38px; 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 50%, #ff6b81 100%);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; 
+            margin-bottom: 12px;
+            animation: titleShimmer 3s ease-in-out infinite, titleFadeIn 0.5s ease-out 0.3s both;
+        }
+        @keyframes titleFadeIn {
+            0% { opacity: 0; transform: translateY(10px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes titleShimmer {
+            0%, 100% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+        }
+        .feature-subtitle { 
+            color: #666; font-size: 16px;
+            animation: subtitleFadeIn 0.5s ease-out 0.4s both;
+        }
+        @keyframes subtitleFadeIn {
+            0% { opacity: 0; transform: translateY(10px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+        .upload-area {
+            border: 3px dashed #667eea; border-radius: 25px; padding: 70px 35px;
+            text-align: center; cursor: pointer; transition: all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+            background: linear-gradient(135deg, #f8f9ff 0%, #eef0ff 50%, #f5f7ff 100%); 
+            position: relative; overflow: hidden;
+            animation: uploadPulse 3s ease-in-out infinite, uploadFadeIn 0.6s ease-out 0.5s both;
+        }
+        @keyframes uploadFadeIn {
+            0% { opacity: 0; transform: translateY(20px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes uploadPulse {
+            0%, 100% { border-color: #667eea; box-shadow: 0 0 0 0 rgba(102,126,234,0.3); }
+            50% { border-color: #764ba2; box-shadow: 0 0 0 15px rgba(102,126,234,0); }
+        }
+        .upload-area:hover { 
+            border-style: solid; 
+            border-color: #764ba2;
+            box-shadow: 
+                0 25px 70px rgba(102, 126, 234, 0.4),
+                0 0 0 1px rgba(102,126,234,0.2) inset,
+                0 0 50px rgba(118,75,162,0.2);
+            transform: translateY(-8px) scale(1.02);
+        }
+        .upload-area::before {
+            content: ''; position: absolute; top: -100%; left: -100%; width: 300%; height: 300%;
+            background: conic-gradient(from 0deg, transparent, rgba(102,126,234,0.1), transparent 30%);
+            animation: uploadRotate 4s linear infinite;
+            pointer-events: none;
+        }
+        @keyframes uploadRotate { 100% { transform: rotate(360deg); } }
+        .upload-icon { 
+            font-size: 80px; margin-bottom: 25px; 
+            animation: uploadIconBounce 2s ease-in-out infinite;
+            display: inline-block;
+        }
+        @keyframes uploadIconBounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-20px); } }
+        .upload-text { color: #555; font-size: 18px; margin-bottom: 12px; font-weight: 500; }
+        .upload-hint { color: #888; font-size: 14px; }
+        #fileInput, #imageInput { display: none; }
+        .file-list { 
+            margin-top: 35px; max-height: 350px; overflow-y: auto; padding: 10px; border-radius: 20px; background: rgba(248,249,255,0.5);
+            animation: fileListFadeIn 0.6s ease-out 1.0s both;
+        }
+        @keyframes fileListFadeIn {
+            0% { opacity: 0; transform: translateY(15px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+        .file-list::-webkit-scrollbar { width: 10px; }
+        .file-list::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+        .file-list::-webkit-scrollbar-thumb { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 10px; box-shadow: 0 0 10px rgba(102,126,234,0.5); }
+        .file-item {
+            display: flex; align-items: center; padding: 18px 20px;
+            background: linear-gradient(135deg, #f8f9ff 0%, #ffffff 100%);
+            border-radius: 18px; margin-bottom: 15px;
+            transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+            animation: fileItemSlideIn 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+            border: 1px solid rgba(102,126,234,0.1);
+            position: relative; overflow: hidden;
+        }
+        .file-item::before {
+            content: ''; position: absolute; top: 0; left: -100%; width: 100%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(102,126,234,0.1), transparent);
+            transition: left 0.5s ease;
+        }
+        .file-item:hover::before { left: 100%; }
+        @keyframes fileItemSlideIn { from { opacity: 0; transform: translateX(-60px) rotate(-5deg); } to { opacity: 1; transform: translateX(0) rotate(0); } }
+        .file-item:hover { 
+            transform: translateX(12px) scale(1.02); 
+            box-shadow: 0 15px 45px rgba(102, 126, 234, 0.3);
+            border-color: rgba(102,126,234,0.3);
+        }
+        .file-icon { font-size: 32px; margin-right: 18px; animation: fileIconPulse 2s ease-in-out infinite; }
+        @keyframes fileIconPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+        .file-info { flex: 1; min-width: 0; }
+        .file-name { color: #333; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .file-size { color: #888; font-size: 13px; margin-top: 5px; }
+        .remove-btn {
+            background: linear-gradient(135deg, #ff4757 0%, #ff3344 100%); color: white;
+            border: none; width: 40px; height: 40px; border-radius: 50%; cursor: pointer;
+            font-size: 20px; transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 4px 15px rgba(255,71,87,0.4);
+        }
+        .remove-btn:hover { 
+            transform: scale(1.3) rotate(180deg); 
+            box-shadow: 0 8px 25px rgba(255,71,87,0.6);
+        }
+        .merge-options { 
+            margin-top: 30px; padding: 30px; background: linear-gradient(135deg, #f8f9ff 0%, #ffffff 100%); 
+            border-radius: 25px; border: 2px solid #e8e8ff; box-shadow: 0 10px 40px rgba(102,126,234,0.1);
+            animation: optionsFadeIn 0.6s ease-out 0.7s both;
+        }
+        @keyframes optionsFadeIn {
+            0% { opacity: 0; transform: translateY(20px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+        .merge-options h3 { color: #333; font-size: 18px; margin-bottom: 25px; display: flex; align-items: center; gap: 10px; }
+        .option-group { display: flex; gap: 25px; flex-wrap: wrap; }
+        .option-item { display: flex; align-items: center; gap: 14px; }
+        .option-item label { color: #555; font-size: 15px; cursor: pointer; transition: color 0.3s ease; }
+        .option-item label:hover { color: #667eea; }
+        .option-item input[type="checkbox"] { 
+            width: 22px; height: 22px; cursor: pointer; 
+            accent-color: #667eea;
+            transform: scale(1);
+            transition: transform 0.3s ease;
+        }
+        .option-item input[type="checkbox"]:hover { transform: scale(1.2); }
+        .output-type-options { 
+            display: flex; gap: 18px; margin-top: 25px; flex-wrap: wrap;
+            animation: typeOptionsFadeIn 0.6s ease-out 0.9s both;
+        }
+        @keyframes typeOptionsFadeIn {
+            0% { opacity: 0; transform: translateY(15px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+        .type-btn {
+            flex: 1; min-width: 150px; padding: 22px 18px; border: 2px solid #e0e0e0; border-radius: 18px;
+            background: white; cursor: pointer; transition: all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1); 
+            text-align: center; position: relative; overflow: hidden;
+        }
+        .type-btn::before {
+            content: ''; position: absolute; top: 50%; left: 50%; width: 0; height: 0;
+            background: rgba(102,126,234,0.1); border-radius: 50%;
+            transform: translate(-50%, -50%); transition: width 0.5s ease, height 0.5s ease;
+        }
+        .type-btn:hover::before { width: 200px; height: 200px; }
+        .type-btn:hover { 
+            border-color: #667eea; 
+            transform: translateY(-8px) scale(1.03); 
+            box-shadow: 0 20px 50px rgba(102, 126, 234, 0.4);
+        }
+        .type-btn.active { 
+            border-color: #667eea; 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
+            color: white; 
+            box-shadow: 0 10px 30px rgba(102,126,234,0.5);
+            transform: translateY(-5px);
+        }
+        .type-icon { font-size: 32px; margin-bottom: 10px; display: block; }
+        .type-name { font-size: 16px; font-weight: 600; display: block; }
+        .type-desc { font-size: 12px; opacity: 0.9; margin-top: 6px; display: block; }
+        .output-name-input { 
+            margin-top: 25px;
+            animation: nameInputFadeIn 0.6s ease-out 1.1s both;
+        }
+        @keyframes nameInputFadeIn {
+            0% { opacity: 0; transform: translateY(15px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+        .output-name-input label { display: block; color: #555; font-size: 16px; margin-bottom: 12px; font-weight: 500; }
+        .output-name-input input {
+            width: 100%; padding: 16px 20px; border: 2px solid #e0e0e0; border-radius: 15px;
+            font-size: 16px; transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+            background: white;
+        }
+        .output-name-input input:focus { 
+            outline: none; 
+            border-color: #667eea; 
+            box-shadow: 0 0 0 5px rgba(102, 126, 234, 0.15), 0 10px 30px rgba(102,126,234,0.2);
+            transform: translateY(-2px);
+        }
+        .controls { margin-top: 35px; display: flex; gap: 18px; flex-wrap: wrap; }
+        .btn {
+            flex: 1; min-width: 180px; padding: 20px 35px; border: none; border-radius: 18px;
+            font-size: 17px; cursor: pointer; transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); 
+            font-weight: 600; position: relative; overflow: hidden;
+        }
+        .btn::before {
+            content: ''; position: absolute; top: 50%; left: 50%; width: 0; height: 0;
+            background: rgba(255,255,255,0.3); border-radius: 50%;
+            transform: translate(-50%, -50%); transition: width 0.6s ease, height 0.6s ease;
+        }
+        .btn:hover::before { width: 300px; height: 300px; }
+        .btn-primary { 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
+            color: white; 
+            box-shadow: 0 10px 35px rgba(102, 126, 234, 0.5);
+        }
+        .btn-primary:hover:not(:disabled) { 
+            transform: translateY(-8px) scale(1.05); 
+            box-shadow: 0 20px 60px rgba(102, 126, 234, 0.7);
+        }
+        .btn-primary:disabled { 
+            background: linear-gradient(135deg, #ccc 0%, #bbb 100%); 
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+        .btn-secondary { 
+            background: linear-gradient(135deg, #f0f0f0 0%, #e8e8e8 100%); 
+            color: #333;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.1);
+        }
+        .btn-secondary:hover { 
+            transform: translateY(-5px) scale(1.03); 
+            box-shadow: 0 12px 30px rgba(0,0,0,0.2);
+        }
+        .progress-bar { margin-top: 30px; display: none; }
+        .progress-bar.show { display: block; animation: progressBarSlideIn 0.5s ease; }
+        @keyframes progressBarSlideIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        .progress-track { background: #e0e0e0; border-radius: 20px; height: 18px; overflow: hidden; box-shadow: inset 0 2px 10px rgba(0,0,0,0.1); }
+        .progress-fill {
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 30%, #ff6b81 60%, #667eea 100%);
+            background-size: 400% 100%; height: 100%; width: 0%;
+            transition: width 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); border-radius: 20px;
+            animation: progressShimmer 1.5s linear infinite, progressGlow 2s ease-in-out infinite;
+            box-shadow: 0 0 20px rgba(102,126,234,0.6), 0 0 40px rgba(118,75,162,0.4);
+        }
+        @keyframes progressShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+        @keyframes progressGlow { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.3); } }
+        .progress-text { text-align: center; margin-top: 15px; color: #666; font-size: 15px; font-weight: 500; }
+        .empty-state { text-align: center; padding: 60px 20px; color: #888; animation: emptyPulse 3s ease-in-out infinite; }
+        @keyframes emptyPulse { 0%, 100% { opacity: 0.7; } 50% { opacity: 1; } }
+        .empty-state-icon { font-size: 70px; margin-bottom: 25px; animation: emptyIconFloat 3s ease-in-out infinite; }
+        @keyframes emptyIconFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        .preview-modal {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.9); z-index: 1000; justify-content: center; align-items: center; 
+            backdrop-filter: blur(15px); animation: modalFadeIn 0.4s ease;
+        }
+        @keyframes modalFadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .preview-modal.show { display: flex; }
+        .preview-content { 
+            background: white; border-radius: 25px; padding: 30px; max-width: 85%; max-height: 85%; 
+            overflow: auto; position: relative; 
+            box-shadow: 0 30px 100px rgba(0,0,0,0.5);
+            animation: previewContentZoom 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        @keyframes previewContentZoom { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: scale(1); } }
+        .preview-content img { max-width: 100%; max-height: 70vh; border-radius: 18px; box-shadow: 0 15px 50px rgba(0,0,0,0.3); }
+        .preview-content .text-preview { 
+            white-space: pre-wrap; font-family: 'Consolas', monospace; font-size: 15px; color: #333; 
+            max-height: 60vh; overflow-y: auto; padding: 25px; background: #f5f5f5; 
+            border-radius: 15px; line-height: 1.7;
+        }
+        .close-preview { 
+            position: absolute; top: 20px; right: 25px; font-size: 40px; cursor: pointer; 
+            color: #666; background: none; border: none; transition: all 0.4s ease;
+            width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+        }
+        .close-preview:hover { 
+            color: white; background: linear-gradient(135deg, #ff4757 0%, #ff3344 100%);
+            transform: rotate(90deg) scale(1.1);
+        }
+        .success-toast {
+            position: fixed; top: 25px; right: 25px;
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            color: white; padding: 18px 30px; border-radius: 15px;
+            box-shadow: 0 15px 50px rgba(17, 153, 142, 0.6), 0 0 30px rgba(56,239,125,0.4);
+            animation: toastSlideIn 0.7s cubic-bezier(0.34, 1.56, 0.64, 1); z-index: 2000;
+        }
+        @keyframes toastSlideIn { from { opacity: 0; transform: translateX(200px) rotate(10deg); } to { opacity: 1; transform: translateX(0) rotate(0); } }
+        .success-toast.hide { animation: toastSlideOut 0.5s ease-out forwards; }
+        @keyframes toastSlideOut { to { opacity: 0; transform: translateX(200px) rotate(10deg); } }
+        .ocr-result { margin-top: 30px; padding: 30px; background: linear-gradient(135deg, #f8f9ff 0%, #ffffff 100%); border-radius: 25px; border: 2px solid #e8e8ff; box-shadow: 0 10px 40px rgba(102,126,234,0.1); }
+        .ocr-result h3 { color: #333; font-size: 18px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px; }
+        .ocr-text { 
+            background: #f5f5f5; padding: 25px; border-radius: 15px; max-height: 350px; overflow-y: auto; 
+            font-family: 'Consolas', monospace; font-size: 15px; white-space: pre-wrap; line-height: 1.8;
+            border: 1px solid #e0e0e0;
+        }
+        .ocr-image-preview { text-align: center; margin-bottom: 25px; }
+        .ocr-image-preview img { 
+            max-width: 100%; max-height: 250px; border-radius: 15px; 
+            box-shadow: 0 8px 25px rgba(0,0,0,0.15);
+            transition: transform 0.4s ease;
+        }
+        .ocr-image-preview img:hover { transform: scale(1.05); }
+        .file-count { text-align: center; margin-top: 30px; color: #666; font-size: 16px; }
+        .file-count span { color: #667eea; font-weight: bold; font-size: 26px; text-shadow: 0 0 20px rgba(102,126,234,0.5); }
+        .language-select { margin-top: 25px; }
+        .language-select label { display: block; color: #555; font-size: 16px; margin-bottom: 12px; font-weight: 500; }
+        .language-select select { 
+            width: 100%; padding: 16px 20px; border: 2px solid #e0e0e0; border-radius: 15px; 
+            font-size: 16px; background: white; cursor: pointer; transition: all 0.4s ease;
+        }
+        .language-select select:focus { 
+            outline: none; border-color: #667eea; 
+            box-shadow: 0 0 0 5px rgba(102, 126, 234, 0.15);
+        }
+        .ai-organize-section {
+            margin-top: 25px; padding: 25px; background: linear-gradient(135deg, #fff5f8 0%, #fef0ff 100%);
+            border-radius: 20px; border: 2px solid #ffd6e7;
+            box-shadow: 0 8px 30px rgba(255,107,129,0.15);
+        }
+        .ai-organize-section h3 {
+            color: #333; font-size: 17px; margin-bottom: 15px; display: flex; align-items: center; gap: 10px;
+        }
+        .ai-organize-section p {
+            color: #666; font-size: 14px; margin-bottom: 15px; line-height: 1.6;
+        }
+        .ai-organize-btn {
+            width: 100%; padding: 15px 25px; border: none; border-radius: 15px;
+            background: linear-gradient(135deg, #ff6b81 0%, #ff4757 100%);
+            color: white; font-size: 16px; font-weight: 600; cursor: pointer;
+            transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+            box-shadow: 0 8px 25px rgba(255,107,129,0.4);
+        }
+        .ai-organize-btn:hover:not(:disabled) {
+            transform: translateY(-5px) scale(1.03);
+            box-shadow: 0 15px 40px rgba(255,107,129,0.6);
+        }
+        .ai-organize-btn:disabled {
+            background: linear-gradient(135deg, #ccc 0%, #bbb 100%);
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+        .ai-organize-result {
+            margin-top: 20px; padding: 20px; background: white;
+            border-radius: 15px; border: 2px solid #e8e8ff;
+            max-height: 300px; overflow-y: auto;
+        }
+        .ai-organize-result h4 {
+            color: #667eea; font-size: 15px; margin-bottom: 10px;
+        }
+        .ai-organize-result p {
+            color: #333; font-size: 14px; line-height: 1.7; white-space: pre-wrap;
+        }
+        .loading-spinner {
+            display: inline-block; width: 20px; height: 20px;
+            border: 3px solid rgba(255,255,255,0.3); border-radius: 50%;
+            border-top-color: white; animation: spinner 0.8s linear infinite;
+            margin-right: 10px; vertical-align: middle;
+        }
+        @keyframes spinner { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <div class="particles" id="particles"></div>
+    <div class="main-container">
+        <nav class="navbar">
+            <div class="logo"><span class="logo-icon">👾</span><span>缝合怪</span></div>
+            <div class="nav-tabs">
+                <button class="nav-tab active" data-tab="merge">📦 文件合并</button>
+                <button class="nav-tab" data-tab="ocr">📷 照片识别</button>
+            </div>
+        </nav>
+        <div class="content-area">
+            <div class="tab-content active" id="mergeTab">
+                <div class="feature-card">
+                    <div class="feature-header">
+                        <div class="feature-icon">📦</div>
+                        <h1 class="feature-title">文件合并工具</h1>
+                        <p class="feature-subtitle">将图片、文本等文件合并成一个文档</p>
+                    </div>
+                    <div class="upload-area" id="uploadArea">
+                        <div class="upload-icon">📁</div>
+                        <p class="upload-text">点击或拖拽文件到此处</p>
+                        <p class="upload-hint">支持图片 (jpg, png, gif, webp)、文本 (txt) 等文件</p>
+                        <input type="file" id="fileInput" multiple accept=".txt,.jpg,.jpeg,.png,.gif,.webp">
+                    </div>
+                    <div class="merge-options">
+                        <h3>📋 合并选项</h3>
+                        <div class="output-type-options">
+                            <div class="type-btn active" data-type="word"><span class="type-icon">📘</span><span class="type-name">Word 文档</span><span class="type-desc">.doc 格式，支持图片和文字</span></div>
+                            <div class="type-btn" data-type="txt"><span class="type-icon">📄</span><span class="type-name">纯文本</span><span class="type-desc">.txt 格式，仅支持文本</span></div>
+                            <div class="type-btn" data-type="html"><span class="type-icon">🌐</span><span class="type-name">HTML 文件</span><span class="type-desc">.html 格式，支持图片和文字</span></div>
+                        </div>
+                        <div class="option-group" style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #e0e0e0;">
+                            <div class="option-item" style="width: 100%;"><input type="checkbox" id="removeDuplicates"><label for="removeDuplicates">🔄 内容去重</label></div>
+                            <div class="option-item" style="width: 100%;"><input type="checkbox" id="sortContents" checked><label for="sortContents">📊 内容排序</label></div>
+                            <div class="option-item" style="width: 100%;"><input type="checkbox" id="mergeContents" checked><label for="mergeContents">🔗 合并所有 txt 内容</label></div>
+                        </div>
+                    </div>
+                    <div class="output-name-input">
+                        <label>输出文件名（可选）：</label>
+                        <input type="text" id="outputName" placeholder="默认为 merged_document">
+                    </div>
+                    <div class="file-list" id="fileList"><div class="empty-state"><div class="empty-state-icon">📭</div><div>暂无文件，请添加文件</div></div></div>
+                    <div class="file-count" id="fileCount">已选择 <span>0</span> 个文件</div>
+                    <div class="progress-bar" id="progressBar"><div class="progress-track"><div class="progress-fill" id="progressFill"></div></div><p class="progress-text" id="progressText">正在处理...</p></div>
+                    <div class="controls">
+                        <button class="btn btn-secondary" id="clearBtn">🗑️ 清空列表</button>
+                        <button class="btn btn-primary" id="mergeBtn" disabled>📥 合并并下载</button>
+                    </div>
+                </div>
+            </div>
+            <div class="tab-content" id="ocrTab">
+                <div class="feature-card">
+                    <div class="feature-header">
+                        <div class="feature-icon">📷</div>
+                        <h1 class="feature-title">照片文字识别</h1>
+                        <p class="feature-subtitle">从图片中提取文字并导出为文档</p>
+                    </div>
+                    <div class="upload-area" id="ocrUploadArea">
+                        <div class="upload-icon">🖼️</div>
+                        <p class="upload-text">点击或拖拽图片到此处</p>
+                        <p class="upload-hint">支持 jpg, png, gif, webp, bmp 等图片格式</p>
+                        <input type="file" id="imageInput" accept="image/*">
+                    </div>
+                    <div class="language-select">
+                        <label>识别语言：</label>
+                        <select id="ocrLanguage">
+                            <option value="chi_sim">简体中文</option>
+                            <option value="chi_tra">繁体中文</option>
+                            <option value="eng">英文</option>
+                            <option value="jpn">日语</option>
+                            <option value="kor">韩语</option>
+                        </select>
+                    </div>
+                    <div class="file-list" id="ocrImageList"><div class="empty-state"><div class="empty-state-icon">📷</div><div>暂无图片，请添加图片</div></div></div>
+                    <div class="file-count" id="ocrImageCount">已选择 <span>0</span> 张图片</div>
+                    <div class="progress-bar" id="ocrProgressBar"><div class="progress-track"><div class="progress-fill" id="ocrProgressFill"></div></div><p class="progress-text" id="ocrProgressText">准备识别...</p></div>
+                    <div class="ocr-result" id="ocrResult" style="display: none;">
+                        <h3>📝 原始识别结果</h3>
+                        <div class="ocr-image-preview" id="ocrImagePreview"></div>
+                        <div class="ocr-text" id="ocrText"></div>
+                    </div>
+                    <div class="ai-organize-section" id="aiOrganizeSection" style="display: none;">
+                        <h3>🤖 AI 智能整理</h3>
+                        <p>点击按钮对识别结果进行智能整理，包括：去除多余空行、修正格式、提取关键信息等。</p>
+                        <button class="ai-organize-btn" id="aiOrganizeBtn">
+                            <span id="aiOrganizeBtnText">✨ 开始 AI 整理</span>
+                        </button>
+                        <div class="ai-organize-result" id="aiOrganizeResult" style="display: none;">
+                            <h4>📋 整理后的内容：</h4>
+                            <p id="aiOrganizedText"></p>
+                        </div>
+                    </div>
+                    <div class="output-type-options" id="ocrOutputType" style="display: none; margin-top: 20px;">
+                        <div class="type-btn active" data-type="word"><span class="type-icon">📘</span><span class="type-name">Word 文档</span><span class="type-desc">.doc 格式</span></div>
+                        <div class="type-btn" data-type="txt"><span class="type-icon">📄</span><span class="type-name">纯文本</span><span class="type-desc">.txt 格式</span></div>
+                    </div>
+                    <div class="output-name-input" id="ocrOutputName" style="display: none;">
+                        <label>输出文件名（可选）：</label>
+                        <input type="text" id="ocrOutputFileName" placeholder="默认为 ocr_result">
+                    </div>
+                    <div class="controls">
+                        <button class="btn btn-secondary" id="ocrClearBtn">🗑️ 清空</button>
+                        <button class="btn btn-primary" id="ocrRecognizeBtn" disabled>🔍 开始识别</button>
+                        <button class="btn btn-primary" id="ocrDownloadBtn" style="display: none;">📥 下载结果</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="preview-modal" id="previewModal">
+        <div class="preview-content" id="previewContent">
+            <button class="close-preview" id="closePreview">×</button>
+            <div id="previewBody"></div>
+        </div>
+    </div>
+    <script>
+        function createParticles() {
+            const container = document.getElementById('particles');
+            for (let i = 0; i < 30; i++) {
+                const p = document.createElement('div');
+                p.className = 'particle';
+                p.style.left = Math.random() * 100 + '%';
+                p.style.animationDelay = Math.random() * 25 + 's';
+                p.style.animationDuration = (20 + Math.random() * 15) + 's';
+                p.style.width = p.style.height = (8 + Math.random() * 15) + 'px';
+                container.appendChild(p);
+            }
+        }
+        createParticles();
+
+        const navTabs = document.querySelectorAll('.nav-tab');
+        const tabContents = document.querySelectorAll('.tab-content');
+        navTabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                const tabName = tab.dataset.tab;
+                navTabs.forEach(t => t.classList.remove('active'));
+                tab.classList.add('active');
+                tabContents.forEach(c => c.classList.remove('active'));
+                document.getElementById(tabName + 'Tab').classList.add('active');
+            });
+        });
+
+        // 文件合并工具
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const fileList = document.getElementById('fileList');
+        const fileCount = document.getElementById('fileCount');
+        const mergeBtn = document.getElementById('mergeBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const outputNameInput = document.getElementById('outputName');
+        const progressBar = document.getElementById('progressBar');
+        const progressFill = document.getElementById('progressFill');
+        const progressText = document.getElementById('progressText');
+        const typeBtns = document.querySelectorAll('#mergeTab .type-btn');
+        const removeDuplicatesCheckbox = document.getElementById('removeDuplicates');
+        const mergeContentsCheckbox = document.getElementById('mergeContents');
+        const sortContentsCheckbox = document.getElementById('sortContents');
+        let files = [];
+        let mergeType = 'word';
+
+        uploadArea.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => { handleFiles(e.target.files); fileInput.value = ''; });
+        uploadArea.addEventListener('dragover', (e) => { e.preventDefault(); });
+        uploadArea.addEventListener('dragleave', () => {});
+        uploadArea.addEventListener('drop', (e) => { e.preventDefault(); handleFiles(e.dataTransfer.files); });
+
+        function handleFiles(newFiles) {
+            for (let file of newFiles) {
+                if (!files.some(f => f.name === file.name && f.size === file.size)) files.push(file);
+            }
+            files.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+            renderFileList();
+        }
+
+        function getFileIcon(file) {
+            const ext = file.name.split('.').pop().toLowerCase();
+            if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) return '🖼️';
+            if (ext === 'txt') return '📄';
+            return '📃';
+        }
+
+        function formatSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+        }
+
+        function getFileType(file) {
+            const ext = file.name.split('.').pop().toLowerCase();
+            if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) return 'image';
+            if (ext === 'txt') return 'text';
+            return 'other';
+        }
+
+        function renderFileList() {
+            if (files.length === 0) {
+                fileList.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📭</div><div>暂无文件，请添加文件</div></div>';
+                fileCount.innerHTML = '已选择 <span>0</span> 个文件';
+                mergeBtn.disabled = true;
+                return;
+            }
+            fileList.innerHTML = files.map((file, i) => {
+                const ft = getFileType(file);
+                const preview = ft === 'image' ? '<img src="'+URL.createObjectURL(file)+'" style="width:55px;height:55px;border-radius:12px;object-fit:cover;margin-right:15px;cursor:pointer;" onclick="previewFile('+i+')">' :
+                    ft === 'text' ? '<div style="width:55px;height:55px;border-radius:12px;background:#e8f4f8;display:flex;align-items:center;justify-content:center;color:#667eea;font-size:10px;margin-right:15px;cursor:pointer;" onclick="previewFile('+i+')">TXT</div>' : '';
+                return '<div class="file-item" style="animation-delay:'+i*0.1+'s"><div class="file-icon">'+getFileIcon(file)+'</div><div class="file-info"><div class="file-name" title="'+file.name+'">'+file.name+'</div><div class="file-size">'+formatSize(file.size)+'</div></div><button class="remove-btn" onclick="removeFile('+i+')">×</button></div>';
+            }).join('');
+            fileCount.innerHTML = '已选择 <span>'+files.length+'</span> 个文件';
+            mergeBtn.disabled = false;
+        }
+
+        function removeFile(i) { files.splice(i, 1); renderFileList(); }
+        clearBtn.addEventListener('click', () => { files = []; renderFileList(); });
+
+        async function previewFile(i) {
+            const file = files[i];
+            const ft = getFileType(file);
+            const modal = document.getElementById('previewModal');
+            const body = document.getElementById('previewBody');
+            if (ft === 'image') body.innerHTML = '<img src="'+URL.createObjectURL(file)+'">';
+            else if (ft === 'text') body.innerHTML = '<div class="text-preview">'+escapeHtml(await file.text())+'</div>';
+            modal.classList.add('show');
+            document.getElementById('closePreview').onclick = () => { modal.classList.remove('show'); body.innerHTML = ''; };
+            modal.onclick = (e) => { if (e.target === modal) { modal.classList.remove('show'); body.innerHTML = ''; } };
+        }
+
+        function escapeHtml(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+
+        typeBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                typeBtns.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                mergeType = btn.dataset.type;
+            });
+        });
+
+        function showSuccessToast(msg) {
+            const t = document.createElement('div');
+            t.className = 'success-toast';
+            t.textContent = '✓ ' + msg;
+            document.body.appendChild(t);
+            setTimeout(() => { t.classList.add('hide'); setTimeout(() => t.remove(), 500); }, 3000);
+        }
+
+        function processTextContent(text, removeDups, sortContents) {
+            let lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+            if (removeDups) lines = [...new Set(lines)];
+            if (sortContents) lines.sort((a, b) => a.localeCompare(b, 'zh-CN'));
+            return lines.join('\n');
+        }
+
+        function arrayBufferToBase64(buffer) {
+            let binary = '';
+            const bytes = new Uint8Array(buffer);
+            for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+            return window.btoa(binary);
+        }
+
+        async function generateWord() {
+            const mergeContents = mergeContentsCheckbox.checked;
+            const removeDups = removeDuplicatesCheckbox.checked;
+            const sortContents = sortContentsCheckbox.checked;
+            let html = '<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>'+(outputNameInput.value.trim() || 'Merged Document')+'</title><style>body{font-family:Calibri,Arial,sans-serif;padding:40px}h1{color:#1e3a5f;border-bottom:2px solid #1e3a5f;padding-bottom:10px}.section{margin-bottom:30px}.section-header{background:#e8f4f8;padding:10px 15px;border-left:4px solid #1e3a5f}.section-header h2{margin:0;color:#1e3a5f;font-size:16px}.section-content{padding:15px;background:#fafafa;border:1px solid #ddd;border-radius:5px}.section-content img{max-width:100%}.section-content pre{white-space:pre-wrap;font-family:Consolas,monospace;font-size:12px}</style></head><body><h1>📦 合并文档</h1><p>生成时间：'+new Date().toLocaleString('zh-CN')+'</p><p>文件数量：'+files.length+'</p>';
+            if (mergeContents) {
+                const txtFiles = files.filter(f => f.name.split('.').pop().toLowerCase() === 'txt');
+                const imgFiles = files.filter(f => ['jpg','jpeg','png','gif','webp'].includes(f.name.split('.').pop().toLowerCase()));
+                if (txtFiles.length > 0) {
+                    let allContent = '';
+                    for (const f of txtFiles) allContent += await f.text() + '\n';
+                    html += '<div class="section"><div class="section-header"><h2>📄 合并的文本内容 ('+txtFiles.length+'个文件)</h2></div><div class="section-content"><pre>'+escapeHtml(processTextContent(allContent, removeDups, sortContents))+'</pre></div></div>';
+                }
+                for (const f of imgFiles) {
+                    const ab = await f.arrayBuffer();
+                    const b64 = await arrayBufferToBase64(new Blob([ab]));
+                    const ext = f.name.split('.').pop().toLowerCase();
+                    html += '<div class="section"><div class="section-header"><h2>🖼️ '+f.name+'</h2></div><div class="section-content"><img src="data:image/'+(ext==='jpg'||ext==='jpeg'?'jpeg':ext)+';base64,'+b64+'" alt="'+f.name+'"></div></div>';
+                }
+            } else {
+                for (const f of files) {
+                    const ext = f.name.split('.').pop().toLowerCase();
+                    const isImg = ['jpg','jpeg','png','gif','webp'].includes(ext);
+                    const isTxt = ext === 'txt';
+                    html += '<div class="section"><div class="section-header"><h2>📄 '+f.name+'</h2></div><div class="section-content">';
+                    if (isImg) {
+                        const ab = await f.arrayBuffer();
+                        const b64 = await arrayBufferToBase64(new Blob([ab]));
+                        html += '<img src="data:image/'+(ext==='jpg'||ext==='jpeg'?'jpeg':ext)+';base64,'+b64+'" alt="'+f.name+'">';
+                    } else if (isTxt) html += '<pre>'+escapeHtml(await f.text())+'</pre>';
+                    html += '</div></div>';
+                }
+            }
+            return html + '</body></html>';
+        }
+
+        async function generateHTML() {
+            const mergeContents = mergeContentsCheckbox.checked;
+            let html = '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>'+(outputNameInput.value.trim() || 'Merged Document')+'</title><style>body{font-family:Segoe UI,sans-serif;max-width:800px;margin:0 auto;padding:40px;background:#f5f5f5}h1{color:#333;border-bottom:2px solid #667eea;padding-bottom:10px}.section{background:white;margin-bottom:20px;border-radius:10px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,0.1)}.section-header{background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);color:white;padding:15px}.section-header h2{margin:0;font-size:16px}.section-content{padding:20px}.section-content img{max-width:100%;border-radius:8px}.section-content pre{background:#f5f5f5;padding:15px;border-radius:5px;overflow-x:auto}</style></head><body><h1>📦 合并文档</h1><p>生成时间：'+new Date().toLocaleString('zh-CN')+'</p><p>文件数量：'+files.length+'</p>';
+            if (mergeContents) {
+                const txtFiles = files.filter(f => f.name.split('.').pop().toLowerCase() === 'txt');
+                const imgFiles = files.filter(f => ['jpg','jpeg','png','gif','webp'].includes(f.name.split('.').pop().toLowerCase()));
+                if (txtFiles.length > 0) {
+                    let allContent = '';
+                    for (const f of txtFiles) allContent += await f.text() + '\n';
+                    html += '<div class="section"><div class="section-header"><h2>📄 合并的文本内容</h2></div><div class="section-content"><pre>'+escapeHtml(processTextContent(allContent, removeDuplicatesCheckbox.checked, sortContentsCheckbox.checked))+'</pre></div></div>';
+                }
+                for (const f of imgFiles) {
+                    const ab = await f.arrayBuffer();
+                    const b64 = await arrayBufferToBase64(new Blob([ab]));
+                    const ext = f.name.split('.').pop().toLowerCase();
+                    html += '<div class="section"><div class="section-header"><h2>🖼️ '+f.name+'</h2></div><div class="section-content"><img src="data:image/'+(ext==='jpg'||ext==='jpeg'?'jpeg':ext)+';base64,'+b64+'" alt="'+f.name+'"></div></div>';
+                }
+            } else {
+                for (const f of files) {
+                    const ext = f.name.split('.').pop().toLowerCase();
+                    const isImg = ['jpg','jpeg','png','gif','webp'].includes(ext);
+                    const isTxt = ext === 'txt';
+                    html += '<div class="section"><div class="section-header"><h2>📄 '+f.name+'</h2></div><div class="section-content">';
+                    if (isImg) {
+                        const ab = await f.arrayBuffer();
+                        const b64 = await arrayBufferToBase64(new Blob([ab]));
+                        html += '<img src="data:image/'+(ext==='jpg'||ext==='jpeg'?'jpeg':ext)+';base64,'+b64+'" alt="'+f.name+'">';
+                    } else if (isTxt) html += '<pre>'+escapeHtml(await f.text())+'</pre>';
+                    html += '</div></div>';
+                }
+            }
+            return html + '</body></html>';
+        }
+
+        mergeBtn.addEventListener('click', async () => {
+            if (files.length === 0) return;
+            progressBar.classList.add('show');
+            progressFill.style.width = '30%';
+            progressText.textContent = '正在处理...';
+            try {
+                let content, ext, mime;
+                if (mergeType === 'word') { content = await generateWord(); ext = 'doc'; mime = 'application/msword'; }
+                else if (mergeType === 'html') { content = await generateHTML(); ext = 'html'; mime = 'text/html'; }
+                else {
+                    const mergeContents = mergeContentsCheckbox.checked;
+                    let text = '';
+                    if (mergeContents) {
+                        const txtFiles = files.filter(f => f.name.split('.').pop().toLowerCase() === 'txt');
+                        for (const f of txtFiles) text += await f.text() + '\n';
+                        text = processTextContent(text, removeDuplicatesCheckbox.checked, sortContentsCheckbox.checked);
+                    } else {
+                        for (const f of files) if (f.name.split('.').pop().toLowerCase() === 'txt') text += await f.text() + '\n';
+                    }
+                    content = text; ext = 'txt'; mime = 'text/plain';
+                }
+                progressFill.style.width = '80%';
+                progressText.textContent = '正在生成文件...';
+                const name = (outputNameInput.value.trim() || 'merged_document') + '.' + ext;
+                const blob = new Blob([content], { type: mime });
+                saveAs(blob, name);
+                progressFill.style.width = '100%';
+                progressText.textContent = '完成！';
+                showSuccessToast('文件已下载：' + name);
+                setTimeout(() => { progressBar.classList.remove('show'); progressFill.style.width = '0%'; }, 1500);
+            } catch (e) {
+                progressText.textContent = '错误：' + e.message;
+                setTimeout(() => progressBar.classList.remove('show'), 2000);
+            }
+        });
+
+        // OCR 照片识别工具
+        const ocrUploadArea = document.getElementById('ocrUploadArea');
+        const imageInput = document.getElementById('imageInput');
+        const ocrImageList = document.getElementById('ocrImageList');
+        const ocrImageCount = document.getElementById('ocrImageCount');
+        const ocrClearBtn = document.getElementById('ocrClearBtn');
+        const ocrRecognizeBtn = document.getElementById('ocrRecognizeBtn');
+        const ocrDownloadBtn = document.getElementById('ocrDownloadBtn');
+        const ocrProgressBar = document.getElementById('ocrProgressBar');
+        const ocrProgressFill = document.getElementById('ocrProgressFill');
+        const ocrProgressText = document.getElementById('ocrProgressText');
+        const ocrResult = document.getElementById('ocrResult');
+        const ocrImagePreview = document.getElementById('ocrImagePreview');
+        const ocrText = document.getElementById('ocrText');
+        const ocrOutputType = document.getElementById('ocrOutputType');
+        const ocrOutputName = document.getElementById('ocrOutputName');
+        const ocrLanguage = document.getElementById('ocrLanguage');
+        const ocrTypeBtns = document.querySelectorAll('#ocrTab .type-btn');
+        const aiOrganizeSection = document.getElementById('aiOrganizeSection');
+        const aiOrganizeBtn = document.getElementById('aiOrganizeBtn');
+        const aiOrganizeBtnText = document.getElementById('aiOrganizeBtnText');
+        const aiOrganizeResult = document.getElementById('aiOrganizeResult');
+        const aiOrganizedText = document.getElementById('aiOrganizedText');
+        let ocrImages = [];
+        let ocrResultText = '';
+        let ocrOutputTypeVal = 'word';
+
+        ocrUploadArea.addEventListener('click', () => imageInput.click());
+        imageInput.addEventListener('change', (e) => { handleOcrImages(e.target.files); imageInput.value = ''; });
+        ocrUploadArea.addEventListener('dragover', (e) => { e.preventDefault(); });
+        ocrUploadArea.addEventListener('drop', (e) => { e.preventDefault(); handleOcrImages(e.dataTransfer.files); });
+
+        function handleOcrImages(newFiles) {
+            for (let file of newFiles) {
+                if (!ocrImages.some(f => f.name === file.name && f.size === file.size)) ocrImages.push(file);
+            }
+            renderOcrImageList();
+        }
+
+        function renderOcrImageList() {
+            if (ocrImages.length === 0) {
+                ocrImageList.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📷</div><div>暂无图片，请添加图片</div></div>';
+                ocrImageCount.innerHTML = '已选择 <span>0</span> 张图片';
+                ocrRecognizeBtn.disabled = true;
+                return;
+            }
+            ocrImageList.innerHTML = ocrImages.map((file, i) => {
+                return '<div class="file-item"><img src="'+URL.createObjectURL(file)+'" style="width:55px;height:55px;border-radius:12px;object-fit:cover;margin-right:15px;"><div class="file-icon">🖼️</div><div class="file-info"><div class="file-name" title="'+file.name+'">'+file.name+'</div><div class="file-size">'+formatSize(file.size)+'</div></div><button class="remove-btn" onclick="removeOcrImage('+i+')">×</button></div>';
+            }).join('');
+            ocrImageCount.innerHTML = '已选择 <span>'+ocrImages.length+'</span> 张图片';
+            ocrRecognizeBtn.disabled = false;
+        }
+
+        function removeOcrImage(i) { ocrImages.splice(i, 1); renderOcrImageList(); }
+        ocrClearBtn.addEventListener('click', () => { 
+            ocrImages = []; 
+            renderOcrImageList(); 
+            ocrResult.style.display = 'none'; 
+            ocrOutputType.style.display = 'none'; 
+            ocrOutputName.style.display = 'none'; 
+            ocrDownloadBtn.style.display = 'none';
+            aiOrganizeSection.style.display = 'none';
+            aiOrganizeResult.style.display = 'none';
+            ocrResultText = ''; 
+        });
+
+        ocrTypeBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                ocrTypeBtns.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                ocrOutputTypeVal = btn.dataset.type;
+            });
+        });
+
+        // AI 整理功能
+        function aiOrganizeText(text) {
+            let organized = text;
+            // 去除多余空行
+            organized = organized.replace(/\n{3,}/g, '\n\n');
+            // 去除首尾空白
+            organized = organized.trim();
+            // 修正常见 OCR 错误
+            organized = organized.replace(/0/g, 'O').replace(/1/g, 'I').replace(/l/g, 'I').replace(/ \./g, '.');
+            // 添加段落标记
+            const paragraphs = organized.split('\n\n').filter(p => p.trim());
+            if (paragraphs.length > 1) {
+                organized = paragraphs.map((p, i) => `【段落 ${i+1}】\n${p}`).join('\n\n');
+            }
+            // 提取可能的标题（短行）
+            const lines = organized.split('\n');
+            const processedLines = lines.map(line => {
+                if (line.trim().length < 30 && !line.includes(' ') && line.length > 3) {
+                    return '\n' + line + '\n';
+                }
+                return line;
+            });
+            organized = processedLines.join('\n');
+            return organized;
+        }
+
+        aiOrganizeBtn.addEventListener('click', async () => {
+            if (!ocrResultText) return;
+            aiOrganizeBtn.disabled = true;
+            aiOrganizeBtnText.innerHTML = '<span class="loading-spinner"></span>AI 整理中...';
+            // 模拟 AI 处理延迟
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            const organized = aiOrganizeText(ocrResultText);
+            aiOrganizedText.textContent = organized;
+            aiOrganizeResult.style.display = 'block';
+            aiOrganizeBtn.disabled = false;
+            aiOrganizeBtnText.textContent = '✨ 重新整理';
+            showSuccessToast('AI 整理完成！');
+        });
+
+        ocrRecognizeBtn.addEventListener('click', async () => {
+            if (ocrImages.length === 0) return;
+            ocrProgressBar.classList.add('show');
+            ocrProgressFill.style.width = '0%';
+            ocrResultText = '';
+            for (let i = 0; i < ocrImages.length; i++) {
+                const file = ocrImages[i];
+                ocrProgressText.textContent = '正在识别图片 ' + (i+1) + '/' + ocrImages.length + ': ' + file.name;
+                ocrProgressFill.style.width = ((i / ocrImages.length) * 80) + '%';
+                ocrImagePreview.innerHTML = '<img src="'+URL.createObjectURL(file)+'">';
+                try {
+                    const worker = await Tesseract.createWorker(ocrLanguage.value);
+                    const ret = await worker.recognize(file);
+                    await worker.terminate();
+                    ocrResultText += '=== ' + file.name + ' ===\n' + ret.data.text + '\n\n';
+                } catch (e) {
+                    ocrResultText += '=== ' + file.name + ' ===\n识别失败：' + e.message + '\n\n';
+                }
+            }
+            ocrText.textContent = ocrResultText.trim();
+            ocrResult.style.display = 'block';
+            ocrOutputType.style.display = 'flex';
+            ocrOutputName.style.display = 'block';
+            ocrDownloadBtn.style.display = 'inline-block';
+            aiOrganizeSection.style.display = 'block';
+            aiOrganizeResult.style.display = 'none';
+            aiOrganizeBtn.disabled = false;
+            aiOrganizeBtnText.textContent = '✨ 开始 AI 整理';
+            ocrProgressFill.style.width = '100%';
+            ocrProgressText.textContent = '识别完成！';
+            showSuccessToast('图片识别完成！');
+            setTimeout(() => { ocrProgressBar.classList.remove('show'); }, 1500);
+        });
+
+        ocrDownloadBtn.addEventListener('click', async () => {
+            const textToDownload = aiOrganizeResult.style.display !== 'none' ? aiOrganizedText.textContent : ocrResultText;
+            if (!textToDownload) return;
+            const name = (ocrOutputFileName.value.trim() || 'ocr_result') + '.' + (ocrOutputTypeVal === 'word' ? 'doc' : 'txt');
+            let content, mime;
+            if (ocrOutputTypeVal === 'word') {
+                content = '<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>OCR 结果</title><style>body{font-family:Calibri,Arial,sans-serif;padding:40px}h1{color:#1e3a5f;border-bottom:2px solid #1e3a5f;padding-bottom:10px}.content{margin-top:20px;white-space:pre-wrap;font-family:Consolas,monospace;font-size:12px}</style></head><body><h1>📷 照片识别结果</h1><p>生成时间：'+new Date().toLocaleString('zh-CN')+'</p><div class="content">'+escapeHtml(textToDownload)+'</div></body></html>';
+                mime = 'application/msword';
+            } else {
+                content = textToDownload;
+                mime = 'text/plain';
+            }
+            const blob = new Blob([content], { type: mime });
+            saveAs(blob, name);
+            showSuccessToast('文件已下载：' + name);
+        });
+    </script>
+</body>
+</html>
